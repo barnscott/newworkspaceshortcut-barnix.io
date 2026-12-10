@@ -70,7 +70,7 @@ All window positions account for a configurable pixel gap (*Window gaps*, defaul
 
 ### Highlight Focus
 
-> **Disabled by default.** Enable via the preferences panel under *Highlight Focus*.
+> **Disabled by default.** Enable via the preferences panel under *Focus Changer*, below the Focus Changer options.
 
 Draws a temporary border around the focused window whenever focus changes, making it easy to locate the active window at a glance.
 
