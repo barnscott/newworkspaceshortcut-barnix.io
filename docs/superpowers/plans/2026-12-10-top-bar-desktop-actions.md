@@ -381,7 +381,7 @@ class featureToggle {
       this._attach(this._hooks);
     } catch (e) {
       // One broken feature must not take the rest of the extension down.
-      console.error(`barDesktop: ${this._key} could not start: ${e}`);
+      console.error(`barDesktop: ${this._key} could not start`, e);
       this._hooks.clear();
       this._on = false;
     }
@@ -394,10 +394,18 @@ function isBackground(event) {
   return actor instanceof Meta.BackgroundActor && global.window_group.contains(actor);
 }
 
-// True over the bar itself, not one of its items. A touch grab has its own sprite.
-function onEmptyBar(sprite = null) {
-  const p = sprite?.get_coords();
-  const [x, y] = p ? [p.x, p.y] : global.get_pointer();
+// The event behind a grab signal, if it is a primary-button or touch press/release.
+function grabEvent(buttonType, touchType) {
+  const event = Clutter.get_current_event();
+  const type = event?.type();
+  if (type === touchType) return event;
+  if (type === buttonType && event.get_button() === Clutter.BUTTON_PRIMARY) return event;
+  return null;
+}
+
+// True if the event is over the bar itself, not one of its items.
+function onEmptyBar(event) {
+  const [x, y] = event.get_coords();
   return global.stage.get_actor_at_pos(Clutter.PickMode.REACTIVE, x, y) === Main.panel;
 }
 
@@ -444,18 +452,20 @@ function panelClick(hooks) {
   // Target phase: only presses on the panel itself, i.e. its empty space.
   hooks.gesture(Main.panel, 'barDesktop-panel-click', click, Clutter.EventPhase.TARGET);
 
+  // GNOME's drag starts on any button; only a primary click or a tap counts.
   let begin = null;
-  let sprite = null;
-  const snap = win => grabSnapshot(win, win.get_frame_rect(),
-    win.maximized_horizontally, win.maximized_vertically, onEmptyBar(sprite));
-  hooks.listen(global.display, 'grab-op-begin', (_d, win, op, grabSprite) => {
-    sprite = grabSprite ?? null;
-    begin = op === Meta.GrabOp.MOVING && win ? snap(win) : null;
+  const snap = (win, event) => grabSnapshot(win, win.get_frame_rect(),
+    win.maximized_horizontally, win.maximized_vertically, onEmptyBar(event));
+  hooks.listen(global.display, 'grab-op-begin', (_d, win, op) => {
+    const press = grabEvent(Clutter.EventType.BUTTON_PRESS, Clutter.EventType.TOUCH_BEGIN);
+    begin = op === Meta.GrabOp.MOVING && win && press ? snap(win, press) : null;
   });
   hooks.listen(global.display, 'grab-op-end', (_d, win) => {
+    const release = grabEvent(Clutter.EventType.BUTTON_RELEASE, Clutter.EventType.TOUCH_END);
     // The drag is still active here, and the Overview won't open during one.
-    if (begin && win && isGrabClick(begin, snap(win))) hooks.idle(toggleOverview);
-    begin = sprite = null;
+    if (begin && win && release && isGrabClick(begin, snap(win, release)))
+      hooks.idle(toggleOverview);
+    begin = null;
   });
 }
 
@@ -1066,6 +1076,20 @@ async function run(isCancelled) {
   };
   const rectStr = () => { const r = win.get_frame_rect(); return `${r.x},${r.y},${r.width}x${r.height}`; };
 
+  // Records each grab and the event behind it, to prove which click path ran.
+  let lastGrab = null;
+  const grabbed = () => lastGrab?.op === Meta.GrabOp.MOVING;
+  const grabIds = [
+    global.display.connect('grab-op-begin', (_d, _w, op) => {
+      const e = Clutter.get_current_event();
+      lastGrab = { op };
+      log(`grab-op-begin op=${op} event=${e?.type()}`);
+    }),
+    global.display.connect('grab-op-end', (_d, _w, op) => {
+      log(`grab-op-end op=${op} event=${Clutter.get_current_event()?.type()}`);
+    }),
+  ];
+
   try {
     win = global.get_window_actors().map(a => a.meta_window).find(w => w.get_title() === TEST_TITLE);
     if (!win) throw new Error('test window not found');
@@ -1099,12 +1123,14 @@ async function run(isCancelled) {
     await reset(W); await d.wheel(xBar, y, DOWN); check('B bar wheel down', wsIndex(), E);
     await d.wheel(xBar, y, UP); check('B bar wheel up', wsIndex(), W);
     await reset(E); await d.wheel(xBar, y, DOWN); check('B bar wheel at last workspace (no wrap)', wsIndex(), E);
-    await reset(W); await d.hiResWheel(xBar, y, 1); check('B high-res wheel down', wsIndex(), E);
-    await reset(W); await d.touchpad(xBar, y, 1); check('B touchpad down', wsIndex(), E);
+    await reset(E); await d.hiResWheel(xBar, y, -1); check('B high-res wheel up, one step', wsIndex(), W);
+    await reset(E); await d.touchpad(xBar, y, -1); check('B touchpad up, one step', wsIndex(), W);
     if (vol) {
       await reset(W);
-      await d.wheel(...vol, UP); await d.wheel(...vol, DOWN); check('B wheel over volume', wsIndex(), W);
-      await d.touchpad(...vol, -1); await d.touchpad(...vol, 1); check('B touchpad over volume', wsIndex(), W);
+      await d.wheel(...vol, UP); check('B wheel up over volume', wsIndex(), W);
+      await d.wheel(...vol, DOWN); check('B wheel down over volume', wsIndex(), W);
+      await d.touchpad(...vol, -1); check('B touchpad up over volume', wsIndex(), W);
+      await d.touchpad(...vol, 1); check('B touchpad down over volume', wsIndex(), W);
     } else {
       log('SKIP volume icon hidden');
     }
@@ -1129,16 +1155,27 @@ async function run(isCancelled) {
     await reset(E); await d.click(...desk); check('D desktop click, desktop off', overviewOpen(), false);
     await reset(W); win.maximize(); await d.sleep(800);
     const maxRect = rectStr();
-    await d.click(xBar, y); check('D click above maximized window opens', overviewOpen(), true);
+    lastGrab = null; await d.click(xBar, y);
+    check('D click above maximized window opens', overviewOpen(), true);
+    check('D click above maximized window took the grab path', grabbed(), true);
     await reset(W); check('D maximized window untouched', `${rectStr()} maxV=${win.maximized_vertically}`, `${maxRect} maxV=true`);
-    await d.tap(xBar, y); check('D touch tap above maximized window opens', overviewOpen(), true);
+    // Park the mouse off the bar, so only the touch event can say "on the bar".
+    await d.moveTo(xBar, y + 300); lastGrab = null; await d.tap(xBar, y);
+    check('D touch tap above maximized window opens', overviewOpen(), true);
+    check('D touch tap took the grab path', grabbed(), true);
+    await reset(W);
+    lastGrab = null; await d.click(xBar, y, Clutter.BUTTON_MIDDLE);
+    check('D middle-click above maximized window: no Overview', overviewOpen(), false);
+    check('D middle-click took the grab path', grabbed(), true);
     await reset(W);
     await d.drag(xBar, y, 0, 300); check('D drag down: no Overview', overviewOpen(), false);
     check('D drag down unmaximizes', win.maximized_vertically, false);
     await reset(W); win.activate(ts()); await d.sleep(400);
     await d.key(Clutter.KEY_Super_L, Clutter.KEY_Left);
     check('D window snapped left', win.maximized_vertically && !win.maximized_horizontally, true);
-    await d.click(xLeft, y); check('D click above snapped window opens', overviewOpen(), true);
+    lastGrab = null; await d.click(xLeft, y);
+    check('D click above snapped window opens', overviewOpen(), true);
+    check('D click above snapped window took the grab path', grabbed(), true);
     await reset(W); await d.drag(xLeft, y, 0, 20, 5); check('D short drag on snapped: no Overview', overviewOpen(), false);
 
     log('--- E: desktop-click only');
@@ -1174,6 +1211,7 @@ async function run(isCancelled) {
   } catch (e) {
     log(`ABORT ${e}\n${e.stack}`);
   } finally {
+    grabIds.forEach(id => global.display.disconnect(id));
     try { Main.extensionManager.enableExtension(UUID); } catch (e) {}
     try { saved.forEach(([k, v]) => settings.set_boolean(k, v)); } catch (e) {}
     try { closeMenus(); } catch (e) {}

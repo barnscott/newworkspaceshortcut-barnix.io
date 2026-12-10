@@ -154,8 +154,12 @@ function isBackground(event) {
   return actor instanceof Meta.BackgroundActor && global.window_group.contains(actor);
 }
 
-function onEmptyBar() {
-  const [x, y] = global.get_pointer();
+// The event behind a grab signal, if it is a primary-button or touch press/release.
+function grabEvent(buttonType, touchType) { /* Clutter.get_current_event(), filtered */ }
+
+// True if the event is over the bar itself, not one of its items.
+function onEmptyBar(event) {
+  const [x, y] = event.get_coords();
   return global.stage.get_actor_at_pos(Clutter.PickMode.REACTIVE, x, y) === Main.panel;
 }
 
@@ -248,18 +252,20 @@ function panelClick(hooks) {
   // Target phase: only presses on the panel itself, i.e. its empty space.
   hooks.gesture(Main.panel, 'barDesktop-panel-click', click, Clutter.EventPhase.TARGET);
 
+  // GNOME's drag starts on any button; only a primary click or a tap counts.
   let begin = null;
-  let sprite = null;
-  const snap = win => grabSnapshot(win, win.get_frame_rect(),
-    win.maximized_horizontally, win.maximized_vertically, onEmptyBar(sprite));
-  hooks.listen(global.display, 'grab-op-begin', (_d, win, op, grabSprite) => {
-    sprite = grabSprite ?? null;
-    begin = op === Meta.GrabOp.MOVING && win ? snap(win) : null;
+  const snap = (win, event) => grabSnapshot(win, win.get_frame_rect(),
+    win.maximized_horizontally, win.maximized_vertically, onEmptyBar(event));
+  hooks.listen(global.display, 'grab-op-begin', (_d, win, op) => {
+    const press = grabEvent(Clutter.EventType.BUTTON_PRESS, Clutter.EventType.TOUCH_BEGIN);
+    begin = op === Meta.GrabOp.MOVING && win && press ? snap(win, press) : null;
   });
   hooks.listen(global.display, 'grab-op-end', (_d, win) => {
+    const release = grabEvent(Clutter.EventType.BUTTON_RELEASE, Clutter.EventType.TOUCH_END);
     // The drag is still active here, and the Overview won't open during one.
-    if (begin && win && isGrabClick(begin, snap(win))) hooks.idle(toggleOverview);
-    begin = sprite = null;
+    if (begin && win && release && isGrabClick(begin, snap(win, release)))
+      hooks.idle(toggleOverview);
+    begin = null;
   });
 }
 ```
@@ -270,7 +276,7 @@ function panelClick(hooks) {
 - **Without `can_not_cancel` the gesture is dead.** The probe's plain gesture never recognized: GNOME's drag gesture cancels it on press. The shielded one recognized for mouse and touch.
 - **The grab path only accepts a `MOVING` grab that began with the pointer on the empty bar.** The panel's grab is exactly `Meta.GrabOp.MOVING` (logged as `WINDOW_BASE`, the same value). An Alt+drag or titlebar drag begins over a window, and a keyboard move has a different op, so neither qualifies.
 - **The toggle waits for idle (found in code review).** mutter emits `grab-op-end` before the drag's `ended` signal, and only `ended` clears the compositor's current drag ([`meta-window-drag.c#L421`](https://gitlab.gnome.org/GNOME/mutter/-/blob/51.1/src/compositor/meta-window-drag.c#L421)). Inside the handler `global.display.is_grabbed()` is still true, so `Overview._syncGrab()` would hide the Overview again at once. `hookSet.idle()` runs the toggle after the drag is gone, and `clear()` cancels it if the feature is switched off first.
-- **Touch uses the grab's own sprite.** GNOME 49–51 start the panel drag with `begin_grab_op(MOVING, sprite, …)`, and `grab-op-begin` passes that `Clutter.Sprite`. `onEmptyBar(sprite)` reads its coordinates, because the mouse cursor does not follow a touch. With no sprite it falls back to `global.get_pointer()`.
+- **Only a primary click or a tap counts, judged by its own event (found in code review).** GNOME 50/51's drag gesture starts the grab for any button, and mutter ends it on a middle release, so the pointer alone would let a middle-click through. `grabEvent()` reads `Clutter.get_current_event()` at both signals: a `BUTTON_PRESS`/`BUTTON_RELEASE` with the primary button, or a `TOUCH_BEGIN`/`TOUCH_END`. `onEmptyBar(event)` picks at that event's coordinates, so touch works on 49–51 without the grab sprite (which `grab-op-begin` only passes from 51). A grab ended by Escape has no qualifying event, so it never counts.
 - **What counts as a click on the grab path.** A press-release with 3 px of jitter keeps the rect, so it is a click. A drag that unmaximizes changes the rect, so it is not. A 20 px drag on a snapped window keeps the rect, because mutter waits for the shake threshold, but it ends off the bar, so it is not a click either.
 
 ### 5.2 Desktop Click
