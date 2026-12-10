@@ -208,7 +208,7 @@ export class barDesktop {
 Notes:
 - **A new gate on every attach.** No `time_us` survives a toggle-off/on.
 - **The two scroll gates are separate.** A desktop scroll never admits a panel scroll, or the reverse.
-- **`handleWorkspaceScroll` returns `EVENT_STOP` only when it switched.** Everything else propagates.
+- **`handleWorkspaceScroll` returns `EVENT_STOP` when it acted**, including a no-op move at the first or last workspace. A smooth event, or one refused by the 150 ms limit, propagates.
 - **Idempotent.** `_sync` compares against `_on`, so a repeated `changed::` signal never stacks hooks. `destroy()` clears unconditionally.
 - **Lock/unlock.** Shell calls `disable()`, which destroys everything; `enable()` rebuilds it. No state is worth keeping across a lock.
 - **Desktop hooks on `global.stage`, not `global.window_group`.** Clutter delivers an event only to reactive actors and the stage ([`clutter-actor.c#L18881`](https://gitlab.gnome.org/GNOME/mutter/-/blob/51.1/clutter/clutter/clutter-actor.c#L18881)). `window_group` is not reactive, and the probe confirms it never sees wallpaper input (§10.3). GNOME's own Super+scroll handler is a stage `scroll-event` handler too. The stage hooks need no re-attaching when wallpaper or monitors change.
