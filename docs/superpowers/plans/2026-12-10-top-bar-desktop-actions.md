@@ -310,6 +310,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 // Top Bar & Desktop: scroll to switch workspace, click to toggle the Overview.
 // Every touch point outside this file is marked "barDesktop:".
 import Clutter from 'gi://Clutter';
+import GLib from 'gi://GLib';
 import Meta from 'gi://Meta';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import { scrollPairGate, grabSnapshot, isGrabClick } from './bardesktop-pure.js';
@@ -319,6 +320,7 @@ class hookSet {
   constructor() {
     this._signals = [];
     this._gestures = [];
+    this._idles = new Set();
   }
 
   listen(obj, signal, fn) {
@@ -330,9 +332,21 @@ class hookSet {
     this._gestures.push([actor, gesture]);
   }
 
+  // Runs fn once when idle, unless clear() comes first.
+  idle(fn) {
+    const id = GLib.idle_add(GLib.PRIORITY_DEFAULT_IDLE, () => {
+      this._idles.delete(id);
+      fn();
+      return GLib.SOURCE_REMOVE;
+    });
+    this._idles.add(id);
+  }
+
   clear() {
     this._signals.splice(0).forEach(([obj, id]) => obj.disconnect(id));
     this._gestures.splice(0).forEach(([actor, g]) => actor.remove_action(g));
+    this._idles.forEach(id => GLib.source_remove(id));
+    this._idles.clear();
   }
 }
 
@@ -359,8 +373,18 @@ class featureToggle {
     const on = this._settings.get_boolean(this._key);
     if (on === this._on) return;
     this._on = on;
-    if (on) this._attach(this._hooks);
-    else this._hooks.clear();
+    if (!on) {
+      this._hooks.clear();
+      return;
+    }
+    try {
+      this._attach(this._hooks);
+    } catch (e) {
+      // One broken feature must not take the rest of the extension down.
+      console.error(`barDesktop: ${this._key} could not start: ${e}`);
+      this._hooks.clear();
+      this._on = false;
+    }
   }
 }
 
@@ -370,9 +394,10 @@ function isBackground(event) {
   return actor instanceof Meta.BackgroundActor && global.window_group.contains(actor);
 }
 
-// True over the bar itself, not over one of its items.
-function onEmptyBar() {
-  const [x, y] = global.get_pointer();
+// True over the bar itself, not one of its items. A touch grab has its own sprite.
+function onEmptyBar(sprite = null) {
+  const p = sprite?.get_coords();
+  const [x, y] = p ? [p.x, p.y] : global.get_pointer();
   return global.stage.get_actor_at_pos(Clutter.PickMode.REACTIVE, x, y) === Main.panel;
 }
 
@@ -420,14 +445,17 @@ function panelClick(hooks) {
   hooks.gesture(Main.panel, 'barDesktop-panel-click', click, Clutter.EventPhase.TARGET);
 
   let begin = null;
+  let sprite = null;
   const snap = win => grabSnapshot(win, win.get_frame_rect(),
-    win.maximized_horizontally, win.maximized_vertically, onEmptyBar());
-  hooks.listen(global.display, 'grab-op-begin', (_d, win, op) => {
-    begin = op === Meta.GrabOp.MOVING && win && onEmptyBar() ? snap(win) : null;
+    win.maximized_horizontally, win.maximized_vertically, onEmptyBar(sprite));
+  hooks.listen(global.display, 'grab-op-begin', (_d, win, op, grabSprite) => {
+    sprite = grabSprite ?? null;
+    begin = op === Meta.GrabOp.MOVING && win ? snap(win) : null;
   });
   hooks.listen(global.display, 'grab-op-end', (_d, win) => {
-    if (begin && win && isGrabClick(begin, snap(win))) toggleOverview();
-    begin = null;
+    // The drag is still active here, and the Overview won't open during one.
+    if (begin && win && isGrabClick(begin, snap(win))) hooks.idle(toggleOverview);
+    begin = sprite = null;
   });
 }
 
@@ -1103,6 +1131,8 @@ async function run(isCancelled) {
     const maxRect = rectStr();
     await d.click(xBar, y); check('D click above maximized window opens', overviewOpen(), true);
     await reset(W); check('D maximized window untouched', `${rectStr()} maxV=${win.maximized_vertically}`, `${maxRect} maxV=true`);
+    await d.tap(xBar, y); check('D touch tap above maximized window opens', overviewOpen(), true);
+    await reset(W);
     await d.drag(xBar, y, 0, 300); check('D drag down: no Overview', overviewOpen(), false);
     check('D drag down unmaximizes', win.maximized_vertically, false);
     await reset(W); win.activate(ts()); await d.sleep(400);

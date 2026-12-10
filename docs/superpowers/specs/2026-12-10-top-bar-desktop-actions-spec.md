@@ -318,6 +318,7 @@ Prerequisites: disable `panel-scroll@taygun86`. **Log out and back in** after co
 | Desktop-icons extensions (DING and similar) draw the desktop as a window | Scrolling or clicking over them is input to a window, so no action. Documented. Supporting them is out of scope. |
 | Pointer over a window's shadow or another region that lets input through | May count as bare desktop. Recorded in manual check 8. Acceptable. |
 | Desktop Click makes stray clicks between windows open the Overview | Intended behaviour; off by default. |
+| Top Bar Click above a maximized or snapped window counts any press-release that leaves the window untouched, including a long hold or a short move along the bar | Matches R11 ("without moving the window"). mutter moves the window only past its shake threshold. |
 | GNOME 49 / 50 not on the dev machine | API presence verified in source (§4.3, §4.5, §4.6). No live test. |
 
 ## 9. Out of scope

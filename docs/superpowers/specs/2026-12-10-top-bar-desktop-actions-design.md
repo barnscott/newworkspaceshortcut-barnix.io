@@ -111,9 +111,13 @@ class hookSet {
     this._gestures.push([actor, gesture]);
   }
 
+  // Runs fn once when idle, unless clear() comes first.
+  idle(fn) { /* GLib.idle_add, id kept in this._idles */ }
+
   clear() {
     this._signals.splice(0).forEach(([obj, id]) => obj.disconnect(id));
     this._gestures.splice(0).forEach(([actor, g]) => actor.remove_action(g));
+    // …and removes every pending idle source.
   }
 }
 
@@ -209,6 +213,7 @@ Notes:
 - **A new gate on every attach.** No `time_us` survives a toggle-off/on.
 - **The two scroll gates are separate.** A desktop scroll never admits a panel scroll, or the reverse.
 - **`handleWorkspaceScroll` returns `EVENT_STOP` when it acted**, including a no-op move at the first or last workspace. A smooth event, or one refused by the 150 ms limit, propagates.
+- **A feature that throws while attaching stays off.** `_sync` catches it, logs `barDesktop: <key> could not start`, and clears that feature's hooks, so an API difference on an untested GNOME version can't break the extension's `enable()`.
 - **Idempotent.** `_sync` compares against `_on`, so a repeated `changed::` signal never stacks hooks. `destroy()` clears unconditionally.
 - **Lock/unlock.** Shell calls `disable()`, which destroys everything; `enable()` rebuilds it. No state is worth keeping across a lock.
 - **Desktop hooks on `global.stage`, not `global.window_group`.** Clutter delivers an event only to reactive actors and the stage ([`clutter-actor.c#L18881`](https://gitlab.gnome.org/GNOME/mutter/-/blob/51.1/clutter/clutter/clutter-actor.c#L18881)). `window_group` is not reactive, and the probe confirms it never sees wallpaper input (§10.3). GNOME's own Super+scroll handler is a stage `scroll-event` handler too. The stage hooks need no re-attaching when wallpaper or monitors change.
@@ -244,14 +249,17 @@ function panelClick(hooks) {
   hooks.gesture(Main.panel, 'barDesktop-panel-click', click, Clutter.EventPhase.TARGET);
 
   let begin = null;
+  let sprite = null;
   const snap = win => grabSnapshot(win, win.get_frame_rect(),
-    win.maximized_horizontally, win.maximized_vertically, onEmptyBar());
-  hooks.listen(global.display, 'grab-op-begin', (_d, win, op) => {
-    begin = op === Meta.GrabOp.MOVING && win && onEmptyBar() ? snap(win) : null;
+    win.maximized_horizontally, win.maximized_vertically, onEmptyBar(sprite));
+  hooks.listen(global.display, 'grab-op-begin', (_d, win, op, grabSprite) => {
+    sprite = grabSprite ?? null;
+    begin = op === Meta.GrabOp.MOVING && win ? snap(win) : null;
   });
   hooks.listen(global.display, 'grab-op-end', (_d, win) => {
-    if (begin && win && isGrabClick(begin, snap(win))) toggleOverview();
-    begin = null;
+    // The drag is still active here, and the Overview won't open during one.
+    if (begin && win && isGrabClick(begin, snap(win))) hooks.idle(toggleOverview);
+    begin = sprite = null;
   });
 }
 ```
@@ -261,6 +269,8 @@ function panelClick(hooks) {
 - **The two paths are exclusive.** In the probe, every press with a draggable window below started a grab and the gesture never recognized. Every press without one recognized the gesture and started no grab. If a future GNOME ever fired both, `shouldToggleByCornerOrButton()` would refuse the second toggle.
 - **Without `can_not_cancel` the gesture is dead.** The probe's plain gesture never recognized: GNOME's drag gesture cancels it on press. The shielded one recognized for mouse and touch.
 - **The grab path only accepts a `MOVING` grab that began with the pointer on the empty bar.** The panel's grab is exactly `Meta.GrabOp.MOVING` (logged as `WINDOW_BASE`, the same value). An Alt+drag or titlebar drag begins over a window, and a keyboard move has a different op, so neither qualifies.
+- **The toggle waits for idle (found in code review).** mutter emits `grab-op-end` before the drag's `ended` signal, and only `ended` clears the compositor's current drag ([`meta-window-drag.c#L421`](https://gitlab.gnome.org/GNOME/mutter/-/blob/51.1/src/compositor/meta-window-drag.c#L421)). Inside the handler `global.display.is_grabbed()` is still true, so `Overview._syncGrab()` would hide the Overview again at once. `hookSet.idle()` runs the toggle after the drag is gone, and `clear()` cancels it if the feature is switched off first.
+- **Touch uses the grab's own sprite.** GNOME 49–51 start the panel drag with `begin_grab_op(MOVING, sprite, …)`, and `grab-op-begin` passes that `Clutter.Sprite`. `onEmptyBar(sprite)` reads its coordinates, because the mouse cursor does not follow a touch. With no sprite it falls back to `global.get_pointer()`.
 - **What counts as a click on the grab path.** A press-release with 3 px of jitter keeps the rect, so it is a click. A drag that unmaximizes changes the rect, so it is not. A 20 px drag on a snapped window keeps the rect, because mutter waits for the shake threshold, but it ends off the bar, so it is not a click either.
 
 ### 5.2 Desktop Click
