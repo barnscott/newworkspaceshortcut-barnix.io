@@ -242,23 +242,7 @@ export default class MyExtensionPreferences extends ExtensionPreferences {
           addNumberRow(s, group, 'New window width after resize',  `Percentage of monitor. Default: ${g.widthDefault}`,  g.widthKey);
         }
 
-        // Page: Highlight Focus
-        const page_highlight = makePage(window, 'Highlight Focus', 'preferences-desktop-display-symbolic');
-
-        const hlToggleGroup = makeGroup(page_highlight, 'Highlight Focus');
-        addSwitchRow(s, hlToggleGroup, 'Enable highlight focus', 'highlight-toggle');
-        addShortcutRow(s, hlToggleGroup, 'Manual highlight keybinding', 'Default: Super+B', 'highlight-keybinding');
-
-        const hlStyleGroup = makeGroup(page_highlight, 'Border appearance');
-        addStringRow(s, hlStyleGroup,  'Border color',  'CSS color value e.g. #ff0000', 'highlight-border-color');
-        addNumberRow(s, hlStyleGroup,  'Border width',  'Pixels. Default: 4',            'highlight-border-width');
-        addNumberRow(s, hlStyleGroup,  'Border radius', 'Pixels. Default: 6',            'highlight-border-radius');
-
-        const hlBehaviourGroup = makeGroup(page_highlight, 'Behaviour');
-        addSwitchRow(s, hlBehaviourGroup, 'Always show border (disable auto-hide)', 'highlight-disable-hiding');
-        addNumberRow(s, hlBehaviourGroup, 'Hide delay', 'Milliseconds before border hides. Default: 1000', 'highlight-hide-delay');
-
-        // Page: Focus Changer
+        // Page: Focus Changer (also holds Highlight Focus)
         const page_focus = makePage(window, 'Focus Changer', 'go-next-symbolic');
 
         const fcToggleGroup = makeGroup(page_focus, 'Focus Changer');
@@ -269,6 +253,33 @@ export default class MyExtensionPreferences extends ExtensionPreferences {
         addShortcutRow(s, fcShortcutsGroup, 'Focus window below', 'Default: Shift+Control+Alt+Down',  'focus-changer-down');
         addShortcutRow(s, fcShortcutsGroup, 'Focus window left',  'Default: Shift+Control+Alt+Left',  'focus-changer-left');
         addShortcutRow(s, fcShortcutsGroup, 'Focus window right', 'Default: Shift+Control+Alt+Right', 'focus-changer-right');
+
+        const hlToggleGroup = makeGroup(page_focus, 'Highlight Focus');
+        addSwitchRow(s, hlToggleGroup, 'Enable highlight focus', 'highlight-toggle');
+        addShortcutRow(s, hlToggleGroup, 'Manual highlight keybinding', 'Default: Super+B', 'highlight-keybinding');
+
+        const hlStyleGroup = makeGroup(page_focus, 'Border appearance');
+        addStringRow(s, hlStyleGroup,  'Border color',  'CSS color value e.g. #ff0000', 'highlight-border-color');
+        addNumberRow(s, hlStyleGroup,  'Border width',  'Pixels. Default: 4',            'highlight-border-width');
+        addNumberRow(s, hlStyleGroup,  'Border radius', 'Pixels. Default: 6',            'highlight-border-radius');
+
+        const hlBehaviourGroup = makeGroup(page_focus, 'Behaviour');
+        addSwitchRow(s, hlBehaviourGroup, 'Always show border (disable auto-hide)', 'highlight-disable-hiding');
+        addNumberRow(s, hlBehaviourGroup, 'Hide delay', 'Milliseconds before border hides. Default: 1000', 'highlight-hide-delay');
+
+        // barDesktop: remove with extension/bardesktop.js
+        // Page: Top Bar & Desktop
+        const page_bardesktop = makePage(window, 'Top Bar & Desktop', 'input-mouse-symbolic');
+
+        const bdBarGroup = makeGroup(page_bardesktop, 'Top bar');
+        bdBarGroup.description = 'Scroll anywhere on the top bar, or click its empty space. Items with their own action, such as the volume icon, keep it.';
+        addSwitchRow(s, bdBarGroup, 'Scroll to switch workspace', 'panel-scroll-toggle');
+        addSwitchRow(s, bdBarGroup, 'Click to open the Overview', 'panel-click-toggle');
+
+        const bdDesktopGroup = makeGroup(page_bardesktop, 'Desktop');
+        bdDesktopGroup.description = 'Scroll or click on the desktop where no window is open.';
+        addSwitchRow(s, bdDesktopGroup, 'Scroll to switch workspace', 'desktop-scroll-toggle');
+        addSwitchRow(s, bdDesktopGroup, 'Click to open the Overview', 'desktop-click-toggle');
 
         // Page: About
         const aboutPage = makePage(window, 'About', 'help-about-symbolic');

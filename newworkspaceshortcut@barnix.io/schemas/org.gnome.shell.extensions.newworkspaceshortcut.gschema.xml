@@ -326,6 +326,30 @@
       <description>Move focus to the nearest window to the right of the current one.</description>
     </key>
 
+    <key name="panel-scroll-toggle" type="b">
+      <default>false</default>
+      <summary>Top bar: scroll to switch workspace</summary>
+      <description>Switch workspace by scrolling over the top bar. Remove with extension/bardesktop.js.</description>
+    </key>
+
+    <key name="panel-click-toggle" type="b">
+      <default>false</default>
+      <summary>Top bar: click to open the Overview</summary>
+      <description>Toggle the Overview by clicking empty top-bar space. Remove with extension/bardesktop.js.</description>
+    </key>
+
+    <key name="desktop-scroll-toggle" type="b">
+      <default>false</default>
+      <summary>Desktop: scroll to switch workspace</summary>
+      <description>Switch workspace by scrolling over the desktop where no window is. Remove with extension/bardesktop.js.</description>
+    </key>
+
+    <key name="desktop-click-toggle" type="b">
+      <default>false</default>
+      <summary>Desktop: click to open the Overview</summary>
+      <description>Toggle the Overview by clicking the desktop where no window is. Remove with extension/bardesktop.js.</description>
+    </key>
+
   </schema>
 
 </schemalist>

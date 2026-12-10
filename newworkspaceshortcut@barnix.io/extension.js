@@ -26,6 +26,8 @@ import { focusChanger } from './extension/focus.js';
 import { migrateLegacySettings } from './extension/migrate.js';
 // snapRestore: remove with extension/snaprestore.js
 import { snapRestoreFix } from './extension/snaprestore.js';
+// barDesktop: remove with extension/bardesktop.js
+import { barDesktop } from './extension/bardesktop.js';
 
 // Move the focused window to a newly inserted workspace.
 function moveWindow(m, settings) {
@@ -235,6 +237,9 @@ export default class newWorkspaceShortcuts extends Extension {
       else
         this._snapRestore.disable();
     });
+
+    // barDesktop: remove with extension/bardesktop.js
+    this._barDesktop = new barDesktop(this._settings);
   }
 
   disable() {
@@ -269,6 +274,9 @@ export default class newWorkspaceShortcuts extends Extension {
       this._settings.disconnect(this._snapRestoreHandlerId);
       this._snapRestoreHandlerId = null;
     }
+    // barDesktop: remove with extension/bardesktop.js
+    this._barDesktop.destroy();
+    this._barDesktop = null;
     this._settings = null;
   }
 }
