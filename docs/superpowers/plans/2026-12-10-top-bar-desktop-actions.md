@@ -131,6 +131,8 @@ print('\n=== isGrabClick ===');
   check('different window', isGrabClick(snap(), snap({ window: other })), false);
   check('null begin', isGrabClick(null, snap()), false);
   check('null end', isGrabClick(snap(), null), false);
+  check('window changed during the grab, back in place at the end', isGrabClick(snap(), snap(), true), false);
+  check('window never changed during the grab', isGrabClick(snap(), snap(), false), true);
 }
 
 finish();
@@ -169,9 +171,10 @@ export function grabSnapshot(window, frameRect, maximizedH, maximizedV, onEmptyB
 }
 
 // mutter moves a maximized/tiled window only past its shake threshold, so "untouched" means "click".
+// `moved`: it changed mid-grab, e.g. dragged off and re-maximized at the top edge.
 // https://gitlab.gnome.org/GNOME/mutter/-/blob/51.1/src/compositor/meta-window-drag.c#L1378
-export function isGrabClick(begin, end) {
-  return !!begin && !!end &&
+export function isGrabClick(begin, end, moved = false) {
+  return !!begin && !!end && !moved &&
     begin.window === end.window &&
     begin.onEmptyBar && end.onEmptyBar &&
     sameRect(begin.rect, end.rect) &&
@@ -321,6 +324,7 @@ class hookSet {
     this._signals = [];
     this._gestures = [];
     this._idles = new Set();
+    this._children = [];
   }
 
   listen(obj, signal, fn) {
@@ -342,11 +346,19 @@ class hookSet {
     this._idles.add(id);
   }
 
+  // A set for short-lived connections; clearing this one clears it too.
+  child() {
+    const set = new hookSet();
+    this._children.push(set);
+    return set;
+  }
+
   clear() {
     this._signals.splice(0).forEach(([obj, id]) => obj.disconnect(id));
     this._gestures.splice(0).forEach(([actor, g]) => actor.remove_action(g));
     this._idles.forEach(id => GLib.source_remove(id));
     this._idles.clear();
+    this._children.splice(0).forEach(set => set.clear());
   }
 }
 
@@ -412,6 +424,10 @@ function onEmptyBar(event) {
 // GNOME's handler: direction, edges, RTL, and its shared 150 ms limit.
 // https://gitlab.gnome.org/GNOME/gnome-shell/-/blob/51.1/js/ui/windowManager.js#L1907
 function switchOnScroll(gate, event) {
+  // Super+scroll stays GNOME's, including its finger-following touchpad swipe.
+  const { compositorModifiers } = global.display;
+  if (compositorModifiers && (event.get_state() & compositorModifiers) === compositorModifiers)
+    return Clutter.EVENT_PROPAGATE;
   const timeUs = event.get_time_us();
   if (event.get_scroll_direction() === Clutter.ScrollDirection.SMOOTH) {
     gate.sawSmooth(timeUs);
@@ -448,22 +464,34 @@ function panelClick(hooks) {
     drag.can_not_cancel(click);
     click.can_not_cancel(drag);
   }
+  // Only presses on the panel itself, i.e. its empty space. TARGET phase is mutter 50+.
+  click.connect('should-handle-sequence', (_g, event) => global.stage.get_event_actor(event) === Main.panel);
   click.connect('recognize', toggleOverview);
-  // Target phase: only presses on the panel itself, i.e. its empty space.
-  hooks.gesture(Main.panel, 'barDesktop-panel-click', click, Clutter.EventPhase.TARGET);
+  hooks.gesture(Main.panel, 'barDesktop-panel-click', click,
+    Clutter.EventPhase.TARGET ?? Clutter.EventPhase.BUBBLE);
 
   // GNOME's drag starts on any button; only a primary click or a tap counts.
   let begin = null;
+  let moved = false;
+  const during = hooks.child();
   const snap = (win, event) => grabSnapshot(win, win.get_frame_rect(),
     win.maximized_horizontally, win.maximized_vertically, onEmptyBar(event));
   hooks.listen(global.display, 'grab-op-begin', (_d, win, op) => {
+    during.clear();
     const press = grabEvent(Clutter.EventType.BUTTON_PRESS, Clutter.EventType.TOUCH_BEGIN);
     begin = op === Meta.GrabOp.MOVING && win && press ? snap(win, press) : null;
+    moved = false;
+    if (!begin) return;
+    // Any change mid-grab is a drag, even one undone by the release.
+    for (const signal of ['position-changed', 'size-changed',
+      'notify::maximized-horizontally', 'notify::maximized-vertically'])
+      during.listen(win, signal, () => { moved = true; });
   });
   hooks.listen(global.display, 'grab-op-end', (_d, win) => {
+    during.clear();
     const release = grabEvent(Clutter.EventType.BUTTON_RELEASE, Clutter.EventType.TOUCH_END);
     // The drag is still active here, and the Overview won't open during one.
-    if (begin && win && release && isGrabClick(begin, snap(win, release)))
+    if (begin && win && release && isGrabClick(begin, snap(win, release), moved))
       hooks.idle(toggleOverview);
     begin = null;
   });
@@ -868,10 +896,11 @@ export default class VerifyLoader extends Extension {
 
 ```js
 imports.gi.versions.Gtk = '4.0';
-const { Gtk, GLib } = imports.gi;
-const app = new Gtk.Application({ application_id: 'io.barnix.VerifyWin' });
+const { Gtk, Gio, GLib } = imports.gi;
+const title = ARGV[0] ?? 'verify-win';
+const app = new Gtk.Application({ application_id: 'io.barnix.VerifyWin', flags: Gio.ApplicationFlags.NON_UNIQUE });
 app.connect('activate', () => {
-  const w = new Gtk.ApplicationWindow({ application: app, title: 'verify-win', default_width: 600, default_height: 400 });
+  const w = new Gtk.ApplicationWindow({ application: app, title, default_width: 600, default_height: 400 });
   w.present();
   GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, 900, () => { app.quit(); return GLib.SOURCE_REMOVE; });
 });
@@ -892,6 +921,7 @@ const UUID = 'newworkspaceshortcut@barnix.io';
 const SCHEMA = 'org.gnome.shell.extensions.newworkspaceshortcut';
 const KEYS = ['panel-scroll-toggle', 'desktop-scroll-toggle', 'panel-click-toggle', 'desktop-click-toggle'];
 const TEST_TITLE = 'verify-win';
+const X11_TITLE = 'verify-x11';
 const { UP, DOWN } = Clutter.ScrollDirection;
 const log = m => console.log(`[verify] ${m}`);
 const now = () => GLib.get_monotonic_time();
@@ -1042,6 +1072,36 @@ class Driver {
     this.touch.notify_touch_up(now(), 0);
     await this.sleep(1500);
   }
+
+  async superTouchpad(x, y, sign) {
+    this.kbd.notify_keyval(now(), Clutter.KEY_Super_L, Clutter.KeyState.PRESSED); await this.sleep(60);
+    await this.touchpad(x, y, sign);
+    this.kbd.notify_keyval(now(), Clutter.KEY_Super_L, Clutter.KeyState.RELEASED);
+    await this.sleep(900);
+  }
+
+  // A click whose pointer wanders a few pixels before the release.
+  async jitterClick(x, y) {
+    await this.moveTo(x, y);
+    this.press(); await this.sleep(40);
+    this.ptr.notify_absolute_motion(now(), x + 3, y + 2); await this.sleep(40);
+    this.release();
+    await this.sleep(1500);
+  }
+
+  // Press, drag dy down, come back to the very top edge, then release.
+  async roundTrip(x, y, dy) {
+    await this.moveTo(x, y);
+    this.press(); await this.sleep(100);
+    for (let i = 1; i <= 15; i++) {
+      this.ptr.notify_absolute_motion(now(), x, y + dy * i / 15); await this.sleep(25);
+    }
+    for (let i = 14; i >= 0; i--) {
+      this.ptr.notify_absolute_motion(now(), x, (y + dy) * i / 15); await this.sleep(25);
+    }
+    await this.sleep(500); this.release();
+    await this.sleep(1500);
+  }
 }
 
 async function run(isCancelled) {
@@ -1091,12 +1151,29 @@ async function run(isCancelled) {
     }),
   ];
 
+  // Counts every workspace-scroll call, ours or GNOME's.
+  let hwsCalls = 0;
+  const origHws = Main.wm.handleWorkspaceScroll;
+  Main.wm.handleWorkspaceScroll = function (...args) {
+    hwsCalls++;
+    return origHws.apply(this, args);
+  };
+  let x11 = null;
+
   try {
-    win = global.get_window_actors().map(a => a.meta_window).find(w => w.get_title() === TEST_TITLE);
+    const byTitle = t => global.get_window_actors().map(a => a.meta_window).find(w => w.get_title() === t);
+    win = byTitle(TEST_TITLE);
     if (!win) throw new Error('test window not found');
+    x11 = byTitle(X11_TITLE);
+    log(`X11 test window: ${x11 ? `found, client type ${x11.get_client_type()}` : 'not found'}`);
     const W = wm.n_workspaces - 1;
     win.change_workspace(wm.get_workspace_by_index(W));
     await d.sleep(800);
+    if (x11) {
+      x11.change_workspace(wm.get_workspace_by_index(W));
+      x11.minimize();
+      await d.sleep(500);
+    }
     const E = wm.n_workspaces - 1;
     if (W < 1 || E !== W + 1) throw new Error(`need dynamic workspaces with a window workspace before W; got W=${W} E=${E}`);
     await reset(W); await floatWin();
@@ -1136,6 +1213,10 @@ async function run(isCancelled) {
       log('SKIP volume icon hidden');
     }
     await reset(E); await d.wheel(...desk, UP); check('B desktop wheel, desktop off', wsIndex(), E);
+    // GNOME's finger-following Super swipe owns this; neither handler may switch.
+    await reset(W); hwsCalls = 0;
+    await d.superTouchpad(xBar, y, 1);
+    check('B Super+touchpad over bar: no workspace-scroll call', hwsCalls, 0);
 
     log('--- C: desktop-scroll only');
     await keys(['desktop-scroll-toggle']);
@@ -1160,6 +1241,8 @@ async function run(isCancelled) {
     check('D click above maximized window opens', overviewOpen(), true);
     check('D click above maximized window took the grab path', grabbed(), true);
     await reset(W); check('D maximized window untouched', `${rectStr()} maxV=${win.maximized_vertically}`, `${maxRect} maxV=true`);
+    await d.jitterClick(xBar, y); check('D 3 px jitter above maximized window opens', overviewOpen(), true);
+    await reset(W);
     // Park the mouse off the bar, so only the touch event can say "on the bar".
     await d.moveTo(xBar, y + 300); lastGrab = null; await d.tap(xBar, y);
     check('D touch tap above maximized window opens', overviewOpen(), true);
@@ -1180,6 +1263,18 @@ async function run(isCancelled) {
     check('D click above snapped window opens', overviewOpen(), true);
     check('D click above snapped window took the grab path', grabbed(), true);
     await reset(W); await d.drag(xLeft, y, 0, 20, 5); check('D short drag on snapped: no Overview', overviewOpen(), false);
+    if (x11) {
+      // X11 sizes update at once, so only the mid-grab watch tells this drag from a click.
+      await reset(W); win.minimize(); x11.unminimize(); x11.activate(ts()); await d.sleep(500);
+      x11.maximize(); await d.sleep(800);
+      lastGrab = null; await d.roundTrip(xBar, y, 300);
+      check('D X11 drag down and back to the top: grab path', grabbed(), true);
+      check('D X11 drag down and back to the top: re-maximized', x11.maximized_vertically, true);
+      check('D X11 drag down and back to the top: no Overview', overviewOpen(), false);
+      await reset(W); x11.minimize(); win.unminimize(); await d.sleep(500);
+    } else {
+      log('SKIP X11 round trip: no X11 test window');
+    }
 
     log('--- E: desktop-click only');
     await keys(['desktop-click-toggle']);
@@ -1217,6 +1312,8 @@ async function run(isCancelled) {
     log(`ABORT ${e}\n${e.stack}`);
   } finally {
     grabIds.forEach(id => global.display.disconnect(id));
+    delete Main.wm.handleWorkspaceScroll;
+    try { x11?.delete(ts()); } catch (e) {}
     try { extOff?.enable(); } catch (e) {}
     try { saved.forEach(([k, v]) => settings.set_boolean(k, v)); } catch (e) {}
     try { closeMenus(); } catch (e) {}
@@ -1283,6 +1380,7 @@ Expected: `State: ACTIVE` and `no extension errors`. On `ERROR`/`OUT OF DATE` st
 V=~/.local/share/gnome-shell/extensions/verify-bardesktop@barnix.io
 LOG=$(mktemp --suffix=.log); echo "$LOG"
 flatpak-spawn --host gjs "$V/testwin.js" >/dev/null 2>&1 &
+flatpak-spawn --host env GDK_BACKEND=x11 gjs "$V/testwin.js" verify-x11 >/dev/null 2>&1 &
 sleep 3
 SINCE=$(date '+%Y-%m-%d %H:%M:%S')
 flatpak-spawn --host gnome-extensions enable verify-bardesktop@barnix.io
