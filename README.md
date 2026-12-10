@@ -119,6 +119,28 @@ Focus selection prefers the window closest along the direction of travel, using 
 
 ---
 
+### Top Bar & Desktop
+
+> **Disabled by default.** Four separate switches in the preferences panel under *Top Bar & Desktop*.
+
+| Feature | Key | What it does |
+|---|---|---|
+| Top bar scroll | `panel-scroll-toggle` | Scroll anywhere on the top bar to switch workspace. Items with their own scroll action, such as the volume icon, keep it. |
+| Top bar click | `panel-click-toggle` | Click empty top-bar space to open or close the Overview. Dragging a maximized or snapped window down from the bar still works. |
+| Desktop scroll | `desktop-scroll-toggle` | Scroll over the desktop where no window is open to switch workspace, on any monitor. |
+| Desktop click | `desktop-click-toggle` | Click the desktop where no window is open to open or close the Overview. Right-click and long-press still open the background menu. |
+
+Scrolling works with a mouse wheel and a touchpad, and follows GNOME's own direction, speed and edge rules: there is no wrap-around. Clicks work with a mouse, touchpad tap-to-click and a touchscreen tap.
+
+```bash
+gsettings --schemadir ~/.local/share/gnome-shell/extensions/newworkspaceshortcut@barnix.io/schemas/ \
+  set org.gnome.shell.extensions.newworkspaceshortcut panel-click-toggle true
+```
+
+Turn off other extensions that act on top-bar scrolls or clicks, such as [Panel Workspace Scroll](https://extensions.gnome.org/extension/6523/panel-workspace-scroll/), or both will act. Desktop-icon extensions such as Desktop Icons NG draw the desktop as a window, so the desktop features do not work over them.
+
+---
+
 ## Configuration
 
 All shortcuts and feature settings are configurable via the preferences panel (`gnome-extensions prefs newworkspaceshortcut@barnix.io`).
@@ -165,7 +187,7 @@ Before submitting a PR:
 - Update `CHANGELOG.md` with a summary of the changes.
 - Update `metadata.json` to reflect the supported GNOME versions, and bump its `version` and `version-name` together (the packager refuses a mismatch).
 - Recompile the schema if you changed it: `glib-compile-schemas newworkspaceshortcut@barnix.io/schemas/`. The output is gitignored and must not be committed.
-- Run the tests in `tests/` with `gjs -m tests/<name>.js`: `test-migration.js`, `test-snaprestore.js` and `test-focus.js`. They need no running session and never touch your real settings.
+- Run the tests in `tests/` with `gjs -m tests/<name>.js`: `test-migration.js`, `test-snaprestore.js`, `test-focus.js` and `test-bardesktop.js`. They need no running session and never touch your real settings.
 - Build the upload archive with `bin/packager.sh` (see [Packaging a release](#packaging-a-release)).
 
 ### Build and debugging

@@ -1,3 +1,11 @@
+# 512 (Dec 2026)
+## NEW FEATURES
+- Top Bar & Desktop: four separate switches, all off by default, in Preferences → Top Bar & Desktop:
+  - Scroll over the top bar to switch workspace. Icons with their own scroll action, such as volume, keep it.
+  - Click empty top-bar space to open or close the Overview. Dragging a maximized window down from the bar still works.
+  - Scroll over the desktop where no window is open to switch workspace.
+  - Click the desktop where no window is open to open the Overview. Right-click and long-press still open the background menu.
+
 # 511 (Nov 2026)
 ## BUG FIXES
 - Snap restore now works for X11 apps running under XWayland. Mutter applies its stale restore size to an X11 window before it reports the un-snap, and the extension recorded that size as the window's own, so the repair re-applied the wrong size. It now also repairs when that wrong size lands on another monitor.

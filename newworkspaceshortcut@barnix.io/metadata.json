@@ -1,5 +1,5 @@
 {
-  "description": "Shortcuts to insert and reorder workspaces, reposition floating windows, navigate keyboard focus directionally between windows, and highlight the focused window with a configurable border.",
+  "description": "Shortcuts to insert and reorder workspaces, reposition floating windows, navigate keyboard focus directionally between windows, and highlight the focused window with a configurable border. Optionally, switch workspaces or open the Overview by scrolling or clicking on the top bar and desktop.",
   "name": "New Workspace Shortcut",
   "settings-schema": "org.gnome.shell.extensions.newworkspaceshortcut",
   "shell-version": [
@@ -9,6 +9,6 @@
   ],
   "url": "https://github.com/barnscott/newworkspaceshortcut-barnix.io",
   "uuid": "newworkspaceshortcut@barnix.io",
-  "version": 511,
-  "version-name": "511"
+  "version": 512,
+  "version-name": "512"
 }
