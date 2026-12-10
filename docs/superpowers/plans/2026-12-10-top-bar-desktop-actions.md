@@ -1053,6 +1053,7 @@ async function run(isCancelled) {
   const [origX, origY] = global.get_pointer();
   const pmon = Main.layoutManager.primaryMonitor;
   let win = null;
+  let extOff = null;
 
   const keys = async on => {
     KEYS.forEach(k => settings.set_boolean(k, on.includes(k)));
@@ -1167,6 +1168,8 @@ async function run(isCancelled) {
     lastGrab = null; await d.click(xBar, y, Clutter.BUTTON_MIDDLE);
     check('D middle-click above maximized window: no Overview', overviewOpen(), false);
     check('D middle-click took the grab path', grabbed(), true);
+    // GNOME's own quirk: that grab only ends at the next press, so press in the window.
+    await d.click(xBar, y + 300);
     await reset(W);
     await d.drag(xBar, y, 0, 300); check('D drag down: no Overview', overviewOpen(), false);
     check('D drag down unmaximizes', win.maximized_vertically, false);
@@ -1198,12 +1201,14 @@ async function run(isCancelled) {
     settings.set_boolean('panel-click-toggle', true); await d.sleep(500);
 
     log('--- G: disable removes every hook; enable restores them (lock/unlock path)');
-    Main.extensionManager.disableExtension(UUID); await d.sleep(2000);
+    // Call the extension object directly, as lock/unlock does; disableExtension() would also cycle this driver.
+    const ext = Main.extensionManager.lookup(UUID).stateObj;
+    ext.disable(); extOff = ext; await d.sleep(1000);
     await reset(E); await d.click(xBar, y); check('G disabled: bar click', overviewOpen(), false);
     await d.click(...desk); check('G disabled: desktop click', overviewOpen(), false);
     await d.wheel(...desk, UP); check('G disabled: desktop wheel', wsIndex(), E);
     await reset(W); await d.wheel(xBar, y, DOWN); check('G disabled: bar wheel', wsIndex(), W);
-    Main.extensionManager.enableExtension(UUID); await d.sleep(2000);
+    ext.enable(); extOff = null; await d.sleep(1000);
     await reset(E); await d.click(xBar, y); check('G re-enabled: bar click opens', overviewOpen(), true);
     await reset(W); await d.wheel(xBar, y, DOWN); check('G re-enabled: bar wheel', wsIndex(), E);
 
@@ -1212,7 +1217,7 @@ async function run(isCancelled) {
     log(`ABORT ${e}\n${e.stack}`);
   } finally {
     grabIds.forEach(id => global.display.disconnect(id));
-    try { Main.extensionManager.enableExtension(UUID); } catch (e) {}
+    try { extOff?.enable(); } catch (e) {}
     try { saved.forEach(([k, v]) => settings.set_boolean(k, v)); } catch (e) {}
     try { closeMenus(); } catch (e) {}
     try { if (Main.overview.visible) Main.overview.hide(); } catch (e) {}
