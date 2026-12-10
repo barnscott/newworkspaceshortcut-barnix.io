@@ -1,6 +1,6 @@
 # Top Bar & Desktop Actions — Design
 
-**Release:** 512 · **Date:** 2026-12-10 · **Branch:** `feature/workspace-scroll` · **Status:** draft. §5 waits on the probe results (§10).
+**Release:** 512 · **Date:** 2026-12-10 · **Branch:** `feature/workspace-scroll` · **Status:** draft. §5 confirmed by the live probe on GNOME 51.1 (§10).
 
 **Implements:** [`2026-12-10-top-bar-desktop-actions-spec.md`](2026-12-10-top-bar-desktop-actions-spec.md), referred to below as *the spec*. Requirement numbers (R1…) and section numbers in the form *spec §n* refer to it.
 
@@ -144,7 +144,11 @@ class featureToggle {
   }
 }
 
-const isBackground = event => global.stage.get_event_actor(event) instanceof Meta.BackgroundActor;
+// Desktop wallpaper only: Overview and lock-screen backgrounds live outside window_group.
+function isBackground(event) {
+  const actor = global.stage.get_event_actor(event);
+  return actor instanceof Meta.BackgroundActor && global.window_group.contains(actor);
+}
 
 function onEmptyBar() {
   const [x, y] = global.get_pointer();
@@ -176,7 +180,7 @@ function panelScroll(hooks) {
 
 function desktopScroll(hooks) {
   const gate = new scrollPairGate();
-  hooks.listen(global.window_group, 'scroll-event', (_a, event) =>
+  hooks.listen(global.stage, 'scroll-event', (_a, event) =>
     isBackground(event) ? switchOnScroll(gate, event) : Clutter.EVENT_PROPAGATE);
 }
 
@@ -207,13 +211,15 @@ Notes:
 - **`handleWorkspaceScroll` returns `EVENT_STOP` only when it switched.** Everything else propagates.
 - **Idempotent.** `_sync` compares against `_on`, so a repeated `changed::` signal never stacks hooks. `destroy()` clears unconditionally.
 - **Lock/unlock.** Shell calls `disable()`, which destroys everything; `enable()` rebuilds it. No state is worth keeping across a lock.
-- **Desktop hooks on `global.window_group`.** They need no re-attaching when wallpaper or monitors change (spec §4.5).
+- **Desktop hooks on `global.stage`, not `global.window_group`.** Clutter delivers an event only to reactive actors and the stage ([`clutter-actor.c#L18881`](https://gitlab.gnome.org/GNOME/mutter/-/blob/51.1/clutter/clutter/clutter-actor.c#L18881)). `window_group` is not reactive, and the probe confirms it never sees wallpaper input (§10.3). GNOME's own Super+scroll handler is a stage `scroll-event` handler too. The stage hooks need no re-attaching when wallpaper or monitors change.
+- **`isBackground` checks `window_group.contains(actor)`.** This keeps the spec's guarantee (spec §5) that Overview and lock-screen backgrounds never match, now that the hook sits above them.
+- **Super+scroll over the desktop.** GNOME's stage handler was connected first. It switches and returns `EVENT_STOP`, so ours never runs. When its 150 ms limit refuses, ours is refused by the same limit.
 
 ---
 
-## 5. Click mechanism (provisional until §10)
+## 5. Click mechanism (confirmed on 51.1)
 
-These sections show the design **expected** from reading the source (spec §4.6–4.7). The probe either confirms it, or selects the fallback in §5.3. §10.3 says how each probe result maps to a choice.
+The probe (§10) chose mechanism P1, a `Clutter.ClickGesture`, on both surfaces. The panel needs the gesture plus the grab path. The desktop gesture sits on the stage. Raw signals (P2) are not viable on the panel: GNOME's window-drag gesture takes every panel press, so `button-press-event` never reaches `Main.panel`.
 
 ### 5.1 Top Bar Click
 
@@ -222,7 +228,7 @@ There are two paths. A press on the empty bar takes exactly one of them:
 | Press on empty bar | What GNOME does | Our path |
 |---|---|---|
 | No draggable window below | window-drag gesture recognizes and does nothing (51), or `_onButtonPress` propagates (49) | **Gesture**: our `ClickGesture` recognizes on release |
-| Draggable (maximized/tiled) window below | `begin_grab_op(MOVING)`: the release goes to mutter's grab | **Grab**: `grab-op-begin`/`grab-op-end`, `isGrabClick` |
+| Draggable (maximized/tiled) window below | `begin_grab_op(MOVING)`: the release goes to mutter's grab, and our gesture never recognizes | **Grab**: `grab-op-begin`/`grab-op-end`, `isGrabClick` |
 
 ```js
 function panelClick(hooks) {
@@ -252,8 +258,10 @@ function panelClick(hooks) {
 
 - **`can_not_cancel` is set in both directions.** GNOME's drag gesture can't cancel ours, and ours never cancels GNOME's drag. Clutter stores these as weak references, so nothing lingers after `hooks.clear()` removes our gesture (spec §4.7; [`clutter-gesture.c#L1810`](https://gitlab.gnome.org/GNOME/mutter/-/blob/51.1/clutter/clutter/clutter-gesture.c#L1810)).
 - **`get_action('window-drag')`** looks up GNOME's own gesture by the name GNOME registered it under. That name is GNOME API, not a private field. On 49 it returns `null`: 49 uses a signal handler, which propagates when no drag starts.
-- **One click can trigger both paths.** If the gesture still recognizes after a grab, both paths fire for one click. That is harmless: `shouldToggleByCornerOrButton()` refuses a second toggle right after an activation. The probe records whether it happens.
-- **The grab path only accepts a `MOVING` grab that began with the pointer on the empty bar.** An Alt+drag or titlebar drag begins over a window, and a keyboard move has a different op, so neither qualifies. The probe confirms the exact `op` value the panel produces.
+- **The two paths are exclusive.** In the probe, every press with a draggable window below started a grab and the gesture never recognized. Every press without one recognized the gesture and started no grab. If a future GNOME ever fired both, `shouldToggleByCornerOrButton()` would refuse the second toggle.
+- **Without `can_not_cancel` the gesture is dead.** The probe's plain gesture never recognized: GNOME's drag gesture cancels it on press. The shielded one recognized for mouse and touch.
+- **The grab path only accepts a `MOVING` grab that began with the pointer on the empty bar.** The panel's grab is exactly `Meta.GrabOp.MOVING` (logged as `WINDOW_BASE`, the same value). An Alt+drag or titlebar drag begins over a window, and a keyboard move has a different op, so neither qualifies.
+- **What counts as a click on the grab path.** A press-release with 3 px of jitter keeps the rect, so it is a click. A drag that unmaximizes changes the rect, so it is not. A 20 px drag on a snapped window keeps the rect, because mutter waits for the shake threshold, but it ends off the bar, so it is not a click either.
 
 ### 5.2 Desktop Click
 
@@ -263,22 +271,17 @@ function desktopClick(hooks) {
   // Compete only for presses that land on wallpaper.
   click.connect('should-handle-sequence', (_g, event) => isBackground(event));
   click.connect('recognize', toggleOverview);
-  hooks.gesture(global.window_group, 'barDesktop-desktop-click', click);
+  hooks.gesture(global.stage, 'barDesktop-desktop-click', click);
 }
 ```
 
-- **Long-press versus click (R10).** GNOME's background `LongPressGesture` recognizes first on a long hold and cancels ours, so a long-press opens only the menu. `ClickGesture` itself gives up past its long-press duration and cancel threshold, so press-drag-release is not a click.
+- **Long-press versus click (R10).** GNOME's background `LongPressGesture` recognizes first on a long hold and cancels ours, so a long-press opens only the menu (confirmed by the probe). `ClickGesture` cancels itself once the pointer moves past its 36 px cancel threshold, so a press-drag-release is not a click (also confirmed).
 - **Right-click** uses the background's own secondary `ClickGesture`. Ours requires the primary button, so it never competes.
-- **`should-handle-sequence`** stops our gesture from even joining a sequence that started anywhere other than a background actor. It never touches window or shell-UI input.
+- **`should-handle-sequence`** stops our gesture from even joining a sequence that started anywhere other than a desktop background actor. It never touches window or shell-UI input. In the probe it returned false for every panel press and touch.
 
-### 5.3 Fallback, if the probe rejects a gesture (mechanism P2)
+### 5.3 Fallback (not needed)
 
-For each surface where the probe shows the gesture never recognizes, or recognizes when it should not, use raw signals instead:
-- `button-press-event` / `button-release-event` (primary) and `touch-event` (`TOUCH_BEGIN`/`TOUCH_END`)
-- a pure `isClick(press, release, threshold, maxMs)` added to `bardesktop-pure.js`, with unit tests
-- the threshold and time from `Clutter.Settings.get_default()`: `dnd-drag-threshold` and `long-press-duration`
-
-This is used only where the probe shows the raw release actually reaches the hook (the `panel-signal` / `wg-signal` lines in §10). If neither a gesture nor raw signals work on a surface, I stop and come back to you before going further.
+The probe rejected neither gesture, so no raw-signal fallback is built. Had one been needed, it would only have worked on the desktop: raw presses reach the stage there, but on the panel GNOME's gesture takes them first.
 
 ---
 
@@ -379,54 +382,46 @@ Added between the *Focus Changer* page and the *About* page:
 
 ## 10. Probe
 
-A logging-only extension, `probe-bardesktop@barnix.io`, installed at `~/.local/share/gnome-shell/extensions/probe-bardesktop@barnix.io/`. It never acts on input. Its gestures report what they *would* recognize, and its signal handlers return `EVENT_PROPAGATE`. Delete the folder when done.
+A throwaway logging-only extension, run in the real GNOME 51.1 Wayland session on 2026-12-10. It never acted on input: its gestures only reported what they *would* recognize, and its signal handlers returned `EVENT_PROPAGATE`. It lived at `~/.local/share/gnome-shell/extensions/probe2-bardesktop@barnix.io/` and is deleted after use.
 
-### 10.1 What it logs (`[probe]` prefix)
+### 10.1 How it ran
 
-| Line | Tells us |
+- **A scripted driver did the input.** The probe replayed every manual step with Clutter virtual devices (pointer, keyboard, touchscreen) against a throwaway GTK window titled `probe-win`, on an empty workspace. Virtual devices go through the same mutter seat paths as libinput (`meta_seat_impl_notify_discrete_scroll_in_impl` and `…_scroll_continuous_in_impl`), so wheel and touchpad pairing is the real one.
+- **Hot reload.** A loader `extension.js` imported `probe.js?v=<time>` on every enable. That let the second run move the desktop hooks to the stage without another logout.
+- **`panel-scroll@taygun86` was disabled** during the runs. Single monitor, 1440×960, drag threshold 8.
+
+### 10.2 Results
+
+| Step | Input | Observed |
+|---|---|---|
+| 1 | Click empty bar, no window below | `panel-gesture-shielded recognize`; plain gesture silent; no grab; no raw `button-press-event` on the panel |
+| 2 | Maximized window, click empty bar | `grab-op-begin/end op=WINDOW_BASE` (= `MOVING`), same rect and flags, pointer on the panel at both; no gesture |
+| 2b | Same, 3 px jitter | Same as 2 |
+| 3 | Drag down 300 px | `grab-op-end` rect changed, `maxV=false` |
+| 4 | Snapped left (`maxV` only), click | Grab, same rect, pointer on the panel at both |
+| 4b | Snapped, drag 20 px | Grab, same rect, but the pointer ended on the window |
+| 5 | Left-click wallpaper | First run, `window_group`: nothing. Second run, stage: `stage-gesture recognize` |
+| 6 | Right-click wallpaper | Background menu opens; no recognize |
+| 7 | Hold 1.2 s on wallpaper | Background menu opens; no recognize |
+| 8 | Drag 100 px on wallpaper | No recognize |
+| 9 | Wheel notch: bar / volume | Bar: emulated smooth + real `UP`, same `us`, both reach the panel. Volume: emulated smooth reaches the panel; the real discrete never does |
+| 9b | High-res wheel (8 × ⅛ notch) | One discrete, sharing `us` with the 4th smooth; same volume behaviour as 9 |
+| 10 | Touchpad: bar / volume | Bar: real smooths + emulated `UP` sharing the 7th smooth's `us`. Volume: real smooths consumed; only the emulated `UP` reaches the panel, unpaired |
+| 11, 11b | Wheel / touchpad over wallpaper | No `window_group` signal at all. On the stage: the same pairs as on the bar |
+| 12 | Touch tap empty bar | `panel-gesture-shielded recognize` |
+| 13 | Touch tap wallpaper | `stage-gesture recognize` |
+
+No unintended `overview showing` line appeared in either run.
+
+### 10.3 Decisions
+
+| Finding | Decision |
 |---|---|
-| `stage-captured …` | Every press/release/touch/scroll that reached Clutter at all, with target actor |
-| `panel-signal …`, `wg-signal …` | Whether raw signals reach `Main.panel` / `global.window_group` (P2 viability) |
-| `panel-gesture-plain recognize/cancel` | A ClickGesture **without** `can_not_cancel` (expected: cancelled on 51) |
-| `panel-gesture-shielded recognize/cancel` | The §5.1 gesture (expected: recognizes on release) |
-| `wg-gesture should-handle-sequence / recognize / cancel` | The §5.2 gesture |
-| `grab-op-begin/end op=… win=… rect=… maxV=…` | The §5.1 grab path, including the exact `op` |
-| `bg-menu[i] open=…`, `overview showing/hiding` | Side effects to rule out |
-| scroll lines with `us=` and `emulated=` | Live check of the pair gate (spec §4.4) |
-
-### 10.2 Procedure
-
-Logging out ends this terminal session. Resume afterwards with `claude --continue` from the repo folder.
-
-1. `gnome-extensions disable panel-scroll@taygun86`
-2. Log out and back in, then `gnome-extensions enable probe-bardesktop@barnix.io`
-3. Do each step below in order, pausing about 3 seconds between steps:
-   1. Click empty top-bar space with **no** maximized window open.
-   2. Maximize a window. Click empty top-bar space above it without moving the mouse.
-   3. Same window: press on empty top bar and drag down, so it unmaximizes.
-   4. Snap a window to the left half (`Super+Left`). Click empty top bar above it.
-   5. Click bare desktop (primary monitor, then secondary).
-   6. Right-click bare desktop, then press Escape.
-   7. Long-press (hold ~1 s) bare desktop, then press Escape.
-   8. Press on bare desktop, drag ~100 px, release.
-   9. Wheel one notch over empty top bar, then over the volume icon.
-   10. Touchpad two-finger scroll over empty top bar, then over the volume icon.
-   11. Wheel one notch over bare desktop.
-4. Run `gnome-extensions disable probe-bardesktop@barnix.io`
-5. Run `journalctl --user -b -o cat /usr/bin/gnome-shell | grep '\[probe\]' > ~/probe-bardesktop.log`, or tell me and I'll read the journal directly.
-
-### 10.3 Decision rules
-
-| Result | Decision |
-|---|---|
-| Steps 1, 2, 4: `panel-gesture-shielded recognize` (1) or `grab-op-end` with unchanged rect (2, 4) | §5.1 as written |
-| Step 1: shielded gesture cancelled | P2 on the panel, if `panel-signal button-release-event` appears in step 1 |
-| Step 3: rect changed in `grab-op-end` | Confirms the grab path rejects drags |
-| Steps 5–8: `wg-gesture recognize` in 5 only | §5.2 as written |
-| Step 6 or 7: `wg-gesture recognize` | Add a menu-open check, or use P2 on the desktop |
-| Steps 9–11: smooth and discrete lines share `us=`; over volume on touchpad only an emulated discrete reaches `panel-signal` | Pair gate confirmed live |
-
-The design doc is then updated with the outcome, and §5 loses its "provisional" label.
+| Steps 1, 12: shielded gesture recognizes; plain never does | §5.1 gesture with mutual `can_not_cancel` |
+| Steps 2–4b: grab path separates clicks from drags | §5.1 grab path as written, `op === Meta.GrabOp.MOVING` |
+| Steps 5, 11: `global.window_group` gets nothing | Desktop hooks move to `global.stage` (§4, §5.2); `isBackground` adds `window_group.contains` |
+| Steps 5–8, 13 on the stage | §5.2 as written, on the stage |
+| Steps 9–11: pairs share `us`; over volume nothing pairs | Pair gate confirmed live, unchanged |
 
 ---
 

@@ -169,7 +169,7 @@ Scroll-aware top-bar items consume the **real** half and let the emulated half b
 ### 4.5 Bare desktop is already reactive
 
 - Each monitor's wallpaper is a `Meta.BackgroundActor`. All of them sit in one `Meta.BackgroundGroup` at the bottom of `global.window_group` ([`layout.js#L320`](https://gitlab.gnome.org/GNOME/gnome-shell/-/blob/51.1/js/ui/layout.js#L320)), the same in 49.0 and 50.0.
-- `addBackgroundMenu()` sets `actor.reactive = true` on every background actor ([`backgroundMenu.js#L29`](https://gitlab.gnome.org/GNOME/gnome-shell/-/blob/51.1/js/ui/backgroundMenu.js#L29)), in all three versions. Input over bare desktop therefore reaches Clutter with a background actor as its target and bubbles up through `global.window_group`.
+- `addBackgroundMenu()` sets `actor.reactive = true` on every background actor ([`backgroundMenu.js#L29`](https://gitlab.gnome.org/GNOME/gnome-shell/-/blob/51.1/js/ui/backgroundMenu.js#L29)), in all three versions. Input over bare desktop therefore reaches Clutter with a background actor as its target. *Corrected by the probe:* it does **not** bubble through `global.window_group`, which is not reactive, and Clutter skips non-reactive ancestors. It reaches the background actor, then the stage (design §10).
 - Input over a window goes to the window's client and never reaches a background actor. **"No window under the pointer" needs no window hit-testing.**
 - Background actors are **replaced** when the wallpaper changes (`BackgroundManager` emits `changed`) and when monitors change. Anything attached to an individual background actor must be re-attached each time. A handler on a stable ancestor that checks the target type need not be.
 - Each background actor already carries two Clutter gestures, in all three versions: a `LongPressGesture` on the **primary** button and a `ClickGesture` on the **secondary** button. Both open the background menu. Desktop Click adds a primary *click* alongside the primary *long-press*. A press that becomes a long-press must not also count as a click (R10, §5.3).
@@ -219,11 +219,11 @@ GNOME 50 moved panel and background input to Clutter's gesture framework (`Click
 | Feature | Where | Target filter | Action |
 |---|---|---|---|
 | Top Bar Scroll | `Main.panel` `scroll-event` | none: everything reaching the panel came from it | pair gate → `handleWorkspaceScroll` |
-| Desktop Scroll | `global.window_group` `scroll-event` | event target `instanceof Meta.BackgroundActor` | pair gate → `handleWorkspaceScroll` |
+| Desktop Scroll | `global.stage` `scroll-event` (corrected by the probe) | event target `instanceof Meta.BackgroundActor`, inside `global.window_group` | pair gate → `handleWorkspaceScroll` |
 | Top Bar Click | `Main.panel` click (§5.3) **plus** `global.display` `grab-op-begin` / `grab-op-end` | event target is `Main.panel` itself (§4.6) | guarded Overview toggle |
-| Desktop Click | background click (§5.3) | event target `instanceof Meta.BackgroundActor` | guarded Overview toggle |
+| Desktop Click | background click on `global.stage` (§5.3) | event target `instanceof Meta.BackgroundActor`, inside `global.window_group` | guarded Overview toggle |
 
-The desktop hooks use only public Shell globals and need no re-attaching when background actors are replaced. The Overview, lock screen and unlock dialog have their own background actors outside `global.window_group`, so the filter never matches them.
+The desktop hooks use only public Shell globals and need no re-attaching when background actors are replaced. The Overview, lock screen and unlock dialog have their own background actors outside `global.window_group`, so the `contains` check excludes them.
 
 Rules for every hook:
 - Return `EVENT_PROPAGATE` for anything not acted on, so GNOME's own handlers still see it.
@@ -237,7 +237,7 @@ Two mechanisms are possible for recognising a click:
 
 | | Mechanism | For | Against |
 |---|---|---|---|
-| **P1** | A `Clutter.ClickGesture` (primary button, touch allowed), owned by the extension. On the panel it is added to `Main.panel`. On the desktop it is added to `global.window_group` or to each background actor. | Same tool GNOME uses; handles mouse and touch, press-drag-release rejection and long-press rivalry for free. | On 50+, it may be cancelled by GNOME's window-drag gesture (panel) or may fight the background `LongPressGesture`. Not available as a gesture on 49's panel path. |
+| **P1** | A `Clutter.ClickGesture` (primary button, touch allowed), owned by the extension. On the panel it is added to `Main.panel`. On the desktop it is added to `global.stage` (the probe ruled out `global.window_group`). | Same tool GNOME uses; handles mouse and touch, press-drag-release rejection and long-press rivalry for free. | On 50+, it may be cancelled by GNOME's window-drag gesture (panel) or may fight the background `LongPressGesture`. Not available as a gesture on 49's panel path. |
 | **P2** | Raw `button-press-event`/`button-release-event` + `touch-event` signals, with a small pure "was this a click" check: same target, primary button, little travel, released before GNOME's long-press would fire. | Works the same on 49, 50 and 51. Not subject to gesture cancellation. | More code. Must rely on gestures not swallowing the raw events. |
 
 Top Bar Click needs the `grab-op` path (§4.6) either way, for the case where a draggable window is below.
