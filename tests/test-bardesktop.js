@@ -64,6 +64,8 @@ print('\n=== isGrabClick ===');
   check('different window', isGrabClick(snap(), snap({ window: other })), false);
   check('null begin', isGrabClick(null, snap()), false);
   check('null end', isGrabClick(snap(), null), false);
+  check('window changed during the grab, back in place at the end', isGrabClick(snap(), snap(), true), false);
+  check('window never changed during the grab', isGrabClick(snap(), snap(), false), true);
 }
 
 finish();

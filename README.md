@@ -128,7 +128,7 @@ Focus selection prefers the window closest along the direction of travel, using 
 | Top bar scroll | `panel-scroll-toggle` | Scroll anywhere on the top bar to switch workspace. Items with their own scroll action, such as the volume icon, keep it. |
 | Top bar click | `panel-click-toggle` | Click empty top-bar space to open or close the Overview. Dragging a maximized or snapped window down from the bar still works. |
 | Desktop scroll | `desktop-scroll-toggle` | Scroll over the desktop where no window is open to switch workspace, on any monitor. |
-| Desktop click | `desktop-click-toggle` | Click the desktop where no window is open to open or close the Overview. Right-click and long-press still open the background menu. |
+| Desktop click | `desktop-click-toggle` | Click the desktop where no window is open to open the Overview. Right-click and long-press still open the background menu. |
 
 Scrolling works with a mouse wheel and a touchpad, and follows GNOME's own direction, speed and edge rules: there is no wrap-around. Clicks work with a mouse, touchpad tap-to-click and a touchscreen tap.
 
