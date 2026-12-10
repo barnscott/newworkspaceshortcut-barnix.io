@@ -270,6 +270,20 @@ export default class MyExtensionPreferences extends ExtensionPreferences {
         addShortcutRow(s, fcShortcutsGroup, 'Focus window left',  'Default: Shift+Control+Alt+Left',  'focus-changer-left');
         addShortcutRow(s, fcShortcutsGroup, 'Focus window right', 'Default: Shift+Control+Alt+Right', 'focus-changer-right');
 
+        // barDesktop: remove with extension/bardesktop.js
+        // Page: Top Bar & Desktop
+        const page_bardesktop = makePage(window, 'Top Bar & Desktop', 'input-mouse-symbolic');
+
+        const bdBarGroup = makeGroup(page_bardesktop, 'Top bar');
+        bdBarGroup.description = 'Scroll anywhere on the top bar, or click its empty space. Items with their own action, such as the volume icon, keep it.';
+        addSwitchRow(s, bdBarGroup, 'Scroll to switch workspace', 'panel-scroll-toggle');
+        addSwitchRow(s, bdBarGroup, 'Click to open the Overview', 'panel-click-toggle');
+
+        const bdDesktopGroup = makeGroup(page_bardesktop, 'Desktop');
+        bdDesktopGroup.description = 'Scroll or click on the desktop where no window is open.';
+        addSwitchRow(s, bdDesktopGroup, 'Scroll to switch workspace', 'desktop-scroll-toggle');
+        addSwitchRow(s, bdDesktopGroup, 'Click to open the Overview', 'desktop-click-toggle');
+
         // Page: About
         const aboutPage = makePage(window, 'About', 'help-about-symbolic');
         const aboutGroup = makeGroup(aboutPage, 'About');
