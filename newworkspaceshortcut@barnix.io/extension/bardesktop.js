@@ -72,7 +72,7 @@ class featureToggle {
       this._attach(this._hooks);
     } catch (e) {
       // One broken feature must not take the rest of the extension down.
-      console.error(`barDesktop: ${this._key} could not start: ${e}`);
+      console.error(`barDesktop: ${this._key} could not start`, e);
       this._hooks.clear();
       this._on = false;
     }
@@ -85,10 +85,18 @@ function isBackground(event) {
   return actor instanceof Meta.BackgroundActor && global.window_group.contains(actor);
 }
 
-// True over the bar itself, not one of its items. A touch grab has its own sprite.
-function onEmptyBar(sprite = null) {
-  const p = sprite?.get_coords();
-  const [x, y] = p ? [p.x, p.y] : global.get_pointer();
+// The event behind a grab signal, if it is a primary-button or touch press/release.
+function grabEvent(buttonType, touchType) {
+  const event = Clutter.get_current_event();
+  const type = event?.type();
+  if (type === touchType) return event;
+  if (type === buttonType && event.get_button() === Clutter.BUTTON_PRIMARY) return event;
+  return null;
+}
+
+// True if the event is over the bar itself, not one of its items.
+function onEmptyBar(event) {
+  const [x, y] = event.get_coords();
   return global.stage.get_actor_at_pos(Clutter.PickMode.REACTIVE, x, y) === Main.panel;
 }
 
@@ -135,18 +143,20 @@ function panelClick(hooks) {
   // Target phase: only presses on the panel itself, i.e. its empty space.
   hooks.gesture(Main.panel, 'barDesktop-panel-click', click, Clutter.EventPhase.TARGET);
 
+  // GNOME's drag starts on any button; only a primary click or a tap counts.
   let begin = null;
-  let sprite = null;
-  const snap = win => grabSnapshot(win, win.get_frame_rect(),
-    win.maximized_horizontally, win.maximized_vertically, onEmptyBar(sprite));
-  hooks.listen(global.display, 'grab-op-begin', (_d, win, op, grabSprite) => {
-    sprite = grabSprite ?? null;
-    begin = op === Meta.GrabOp.MOVING && win ? snap(win) : null;
+  const snap = (win, event) => grabSnapshot(win, win.get_frame_rect(),
+    win.maximized_horizontally, win.maximized_vertically, onEmptyBar(event));
+  hooks.listen(global.display, 'grab-op-begin', (_d, win, op) => {
+    const press = grabEvent(Clutter.EventType.BUTTON_PRESS, Clutter.EventType.TOUCH_BEGIN);
+    begin = op === Meta.GrabOp.MOVING && win && press ? snap(win, press) : null;
   });
   hooks.listen(global.display, 'grab-op-end', (_d, win) => {
+    const release = grabEvent(Clutter.EventType.BUTTON_RELEASE, Clutter.EventType.TOUCH_END);
     // The drag is still active here, and the Overview won't open during one.
-    if (begin && win && isGrabClick(begin, snap(win))) hooks.idle(toggleOverview);
-    begin = sprite = null;
+    if (begin && win && release && isGrabClick(begin, snap(win, release)))
+      hooks.idle(toggleOverview);
+    begin = null;
   });
 }
 
