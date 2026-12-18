@@ -121,7 +121,7 @@ Focus selection prefers the window closest along the direction of travel, using 
 
 ### Top Bar & Desktop
 
-> **Disabled by default.** Four separate switches in the preferences panel under *Top Bar & Desktop*.
+> **Disabled by default.** Four separate switches in the preferences panel under *Tweaks*.
 
 | Feature | Key | What it does |
 |---|---|---|
@@ -138,6 +138,25 @@ gsettings --schemadir ~/.local/share/gnome-shell/extensions/newworkspaceshortcut
 ```
 
 Turn off other extensions that act on top-bar scrolls or clicks, such as [Panel Workspace Scroll](https://extensions.gnome.org/extension/6523/panel-workspace-scroll/), or both will act. Desktop-icon extensions such as Desktop Icons NG draw the desktop as a window, so the desktop features do not work over them.
+
+---
+
+### No Overview at start-up
+
+> **Disabled by default.** Enable via the preferences panel under *Tweaks → Start-up*.
+
+GNOME opens the Overview every time you log in. With this switch on, the session starts on the desktop instead. The change takes effect at the next login.
+
+GNOME enables extensions while its start-up animation is still playing, so an extension can start either before or after start-up has finished. This one works in both cases. If it starts first, it closes the Overview when start-up finishes. If it starts after, it closes the Overview straight away. Either way the start-up animation still plays, so the Overview shows for a moment before it closes.
+
+It acts once per login. After that it never closes the Overview, including after you unlock the screen, turn the extension off and on, or flip the switch. Each time it closes the Overview it writes one line to the journal, `noOverview: closed the Overview at start-up`, followed by `(startup-complete)` or `(late)` for the case that ran.
+
+```bash
+gsettings --schemadir ~/.local/share/gnome-shell/extensions/newworkspaceshortcut@barnix.io/schemas/ \
+  set org.gnome.shell.extensions.newworkspaceshortcut no-overview-on-startup true
+```
+
+It is safe to run alongside other extensions that do the same, such as [No overview at start-up](https://github.com/fthx/no-overview) or Just Perfection's *Startup status* setting: whichever closes the Overview first, the other does nothing. One is enough, though.
 
 ---
 
@@ -187,7 +206,7 @@ Before submitting a PR:
 - Update `CHANGELOG.md` with a summary of the changes.
 - Update `metadata.json` to reflect the supported GNOME versions, and bump its `version` and `version-name` together (the packager refuses a mismatch).
 - Recompile the schema if you changed it: `glib-compile-schemas newworkspaceshortcut@barnix.io/schemas/`. The output is gitignored and must not be committed.
-- Run the tests in `tests/` with `gjs -m tests/<name>.js`: `test-migration.js`, `test-snaprestore.js`, `test-focus.js` and `test-bardesktop.js`. They need no running session and never touch your real settings.
+- Run the tests in `tests/` with `gjs -m tests/<name>.js`: `test-migration.js`, `test-snaprestore.js`, `test-focus.js`, `test-bardesktop.js` and `test-nooverview.js`. They need no running session and never touch your real settings.
 - Build the upload archive with `bin/packager.sh` (see [Packaging a release](#packaging-a-release)).
 
 ### Build and debugging
