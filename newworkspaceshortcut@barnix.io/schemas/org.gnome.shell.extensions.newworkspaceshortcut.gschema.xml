@@ -350,6 +350,12 @@
       <description>Toggle the Overview by clicking the desktop where no window is. Remove with extension/bardesktop.js.</description>
     </key>
 
+    <key name="no-overview-on-startup" type="b">
+      <default>false</default>
+      <summary>No Overview at start-up</summary>
+      <description>Close the Overview GNOME opens at login, so the session starts on the desktop. Remove with extension/nooverview.js.</description>
+    </key>
+
   </schema>
 
 </schemalist>

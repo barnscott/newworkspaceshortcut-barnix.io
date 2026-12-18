@@ -1,3 +1,10 @@
+# 513 (Dec 2026)
+## NEW FEATURES
+- No Overview at start-up: log in to the desktop instead of the Overview. Off by default; turn it on in Preferences → Tweaks → Start-up. It works whether GNOME starts the extension before or after its own start-up has finished. It acts once per login and leaves the Overview alone after that, including after unlocking the screen. If you reopen the Overview yourself before GNOME has started the extension, it stays open. The start-up animation still plays, so the Overview shows for a moment before it closes.
+
+## CHANGES
+- Preferences: the *Top Bar & Desktop* page is now called *Tweaks*, and also holds the new start-up setting. No setting changed.
+
 # 512 (Dec 2026)
 ## NEW FEATURES
 - Top Bar & Desktop: four separate switches, all off by default, in Preferences → Top Bar & Desktop:

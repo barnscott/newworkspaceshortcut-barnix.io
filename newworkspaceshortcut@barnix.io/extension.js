@@ -28,6 +28,8 @@ import { migrateLegacySettings } from './extension/migrate.js';
 import { snapRestoreFix } from './extension/snaprestore.js';
 // barDesktop: remove with extension/bardesktop.js
 import { barDesktop } from './extension/bardesktop.js';
+// noOverview: remove with extension/nooverview.js
+import { noOverview } from './extension/nooverview.js';
 
 // Move the focused window to a newly inserted workspace.
 function moveWindow(m, settings) {
@@ -173,6 +175,10 @@ export default class newWorkspaceShortcuts extends Extension {
     let flag = Meta.KeyBindingFlags.NONE;
     this._settings = this.getSettings();
 
+    // noOverview: remove with extension/nooverview.js
+    // First, so a failure further down cannot stop it.
+    this._noOverview = new noOverview(this._settings, Main.layoutManager, Main.overview);
+
     // Must run before winManToggle reads 'winman-toggle'.
     migrateLegacySettings(this._settings);
 
@@ -243,6 +249,9 @@ export default class newWorkspaceShortcuts extends Extension {
   }
 
   disable() {
+    // noOverview: remove with extension/nooverview.js
+    this._noOverview.destroy();
+    this._noOverview = null;
     Main.wm.removeKeybinding("move-window-to-right-workspace");
     Main.wm.removeKeybinding("move-window-to-left-workspace");
     Main.wm.removeKeybinding("empty-workspace-right");

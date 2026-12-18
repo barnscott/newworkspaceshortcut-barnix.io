@@ -267,16 +267,21 @@ export default class MyExtensionPreferences extends ExtensionPreferences {
         addSwitchRow(s, hlBehaviourGroup, 'Always show border (disable auto-hide)', 'highlight-disable-hiding');
         addNumberRow(s, hlBehaviourGroup, 'Hide delay', 'Milliseconds before border hides. Default: 1000', 'highlight-hide-delay');
 
-        // barDesktop: remove with extension/bardesktop.js
-        // Page: Top Bar & Desktop
-        const page_bardesktop = makePage(window, 'Top Bar & Desktop', 'input-mouse-symbolic');
+        // Page: Tweaks
+        const page_tweaks = makePage(window, 'Tweaks', 'applications-utilities-symbolic');
 
-        const bdBarGroup = makeGroup(page_bardesktop, 'Top bar');
+        // noOverview: remove with extension/nooverview.js
+        const noOverviewGroup = makeGroup(page_tweaks, 'Start-up');
+        noOverviewGroup.description = 'Log in to the desktop instead of the Overview. Takes effect at the next login.';
+        addSwitchRow(s, noOverviewGroup, 'No Overview at start-up', 'no-overview-on-startup');
+
+        // barDesktop: remove with extension/bardesktop.js
+        const bdBarGroup = makeGroup(page_tweaks, 'Top bar');
         bdBarGroup.description = 'Scroll anywhere on the top bar, or click its empty space. Items with their own action, such as the volume icon, keep it.';
         addSwitchRow(s, bdBarGroup, 'Scroll to switch workspace', 'panel-scroll-toggle');
         addSwitchRow(s, bdBarGroup, 'Click to open the Overview', 'panel-click-toggle');
 
-        const bdDesktopGroup = makeGroup(page_bardesktop, 'Desktop');
+        const bdDesktopGroup = makeGroup(page_tweaks, 'Desktop');
         bdDesktopGroup.description = 'Scroll or click on the desktop where no window is open.';
         addSwitchRow(s, bdDesktopGroup, 'Scroll to switch workspace', 'desktop-scroll-toggle');
         addSwitchRow(s, bdDesktopGroup, 'Click to open the Overview', 'desktop-click-toggle');
