@@ -34,14 +34,19 @@ function fakeLayout(startingUp) {
   };
 }
 
-function fakeOverview(visible, { throws = false } = {}) {
+// Mirrors Overview: hide() starts the close animation, and visible stays true until it ends.
+function fakeOverview(open, { throws = false } = {}) {
   return {
-    visible,
+    visible: open,
+    visibleTarget: open,
     hides: 0,
     hide() {
       this.hides++;
       if (throws) throw new Error('hide failed');
-      this.visible = false;
+      this.visibleTarget = false;
+    },
+    reopen() {
+      this.visible = this.visibleTarget = true;
     },
   };
 }
@@ -104,9 +109,15 @@ print('\n=== other hider ran first ===');
 {
   const state = fresh(), lm = fakeLayout(true), ov = fakeOverview(true);
   new noOverview(fakeSettings(true), lm, ov, state);
-  ov.visible = false;
+  ov.visible = ov.visibleTarget = false;
   lm.emit('startup-complete');
   check('other hider ran first (early): no hide', ov.hides, 0);
+}
+{
+  const state = fresh(), ov = fakeOverview(true);
+  ov.visibleTarget = false;
+  new noOverview(fakeSettings(true), fakeLayout(false), ov, state);
+  check('other hider is still closing it: no hide', ov.hides, 0);
 }
 
 print('\n=== once per shell process ===');
@@ -122,7 +133,7 @@ print('\n=== once per shell process ===');
   const a = new noOverview(fakeSettings(true), lm, ov, state);
   lm.emit('startup-complete');
   a.destroy();
-  ov.visible = true;
+  ov.reopen();
   new noOverview(fakeSettings(true), lm, ov, state);
   check('unlock after early path: hides only once in total', ov.hides, 1);
 }
@@ -181,7 +192,7 @@ print('\n=== default state ===');
   const ov = fakeOverview(true);
   new noOverview(fakeSettings(true), fakeLayout(false), ov);
   check('default state is module scope: first instance hides', ov.hides, 1);
-  ov.visible = true;
+  ov.reopen();
   new noOverview(fakeSettings(true), fakeLayout(false), ov);
   check('default state is module scope: second instance does not', ov.hides, 1);
 }

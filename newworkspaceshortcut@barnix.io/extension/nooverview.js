@@ -41,7 +41,8 @@ export class noOverview {
   _finish(path) {
     this._disconnect();
     this._state.startupHandled = true;
-    if (!this._settings.get_boolean('no-overview-on-startup') || !this._overview.visible) return;
+    // visibleTarget, not visible: an Overview already closing counts as closed.
+    if (!this._settings.get_boolean('no-overview-on-startup') || !this._overview.visibleTarget) return;
     console.log(`noOverview: closed the Overview at start-up (${path})`);
     this._overview.hide();
   }
