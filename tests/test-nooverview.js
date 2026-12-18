@@ -39,6 +39,7 @@ function fakeOverview(open, { throws = false } = {}) {
   return {
     visible: open,
     visibleTarget: open,
+    _activationTime: 0,
     hides: 0,
     hide() {
       this.hides++;
@@ -118,6 +119,21 @@ print('\n=== other hider ran first ===');
   ov.visibleTarget = false;
   new noOverview(fakeSettings(true), fakeLayout(false), ov, state);
   check('other hider is still closing it: no hide', ov.hides, 0);
+}
+
+print('\n=== user reopened the Overview before a late enable ===');
+{
+  const state = fresh(), ov = fakeOverview(true);
+  ov._activationTime = 12.5;
+  new noOverview(fakeSettings(true), fakeLayout(false), ov, state);
+  check('late, Overview opened by show() since start-up: no hide', ov.hides, 0);
+  check('late, Overview opened by show() since start-up: startupHandled', state.startupHandled, true);
+}
+{
+  const state = fresh(), ov = fakeOverview(true);
+  delete ov._activationTime;
+  new noOverview(fakeSettings(true), fakeLayout(false), ov, state);
+  check('late, _activationTime missing: still closes', ov.hides, 1);
 }
 
 print('\n=== once per shell process ===');

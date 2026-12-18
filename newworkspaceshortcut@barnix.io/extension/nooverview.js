@@ -43,6 +43,9 @@ export class noOverview {
     this._state.startupHandled = true;
     // visibleTarget, not visible: an Overview already closing counts as closed.
     if (!this._settings.get_boolean('no-overview-on-startup') || !this._overview.visibleTarget) return;
+    // Set by every show(), never by the start-up animation: someone reopened it on purpose.
+    // https://gitlab.gnome.org/GNOME/gnome-shell/-/blob/51.2/js/ui/overview.js#L511
+    if (this._overview._activationTime > 0) return;
     console.log(`noOverview: closed the Overview at start-up (${path})`);
     this._overview.hide();
   }

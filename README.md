@@ -149,7 +149,7 @@ GNOME opens the Overview every time you log in. With this switch on, the session
 
 GNOME enables extensions while its start-up animation is still playing, so an extension can start either before or after start-up has finished. This one works in both cases. If it starts first, it closes the Overview when start-up finishes. If it starts after, it closes the Overview straight away. Either way the start-up animation still plays, so the Overview shows for a moment before it closes.
 
-It acts once per login. After that it never closes the Overview, including after you unlock the screen, turn the extension off and on, or flip the switch. Each time it closes the Overview it writes one line to the journal, `noOverview: closed the Overview at start-up`, followed by `(startup-complete)` or `(late)` for the case that ran.
+It acts once per login. After that it never closes the Overview, including after you unlock the screen, turn the extension off and on, or flip the switch. If GNOME starts the extension late and you have already reopened the Overview yourself, it leaves it open. Each time it closes the Overview it writes one line to the journal, `noOverview: closed the Overview at start-up`, followed by `(startup-complete)` or `(late)` for the case that ran.
 
 ```bash
 gsettings --schemadir ~/.local/share/gnome-shell/extensions/newworkspaceshortcut@barnix.io/schemas/ \
